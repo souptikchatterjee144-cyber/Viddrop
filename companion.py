@@ -59,6 +59,7 @@ CONTENT_TYPE_MAP = {
 
 # ─── yt-dlp Error Translation Map ────────────────────────────
 ERROR_MAP = {
+    "not a bot": "YouTube blocked this request from the download server. Try a supported direct media link.",
     "Sign in to confirm your age": "Age-restricted video. Cannot download.",
     "Video unavailable": "This video is unavailable or deleted.",
     "Private video": "This video is private.",
@@ -265,6 +266,13 @@ URL_PATTERN = re.compile(
 )
 
 
+def is_direct_media(url: str) -> bool:
+    return bool(re.fullmatch(
+        r"https://(?:media\.w3\.org/|download\.blender\.org/|storage\.googleapis\.com/gtv-videos-bucket/sample/)"
+        r"(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.(?:mp4|webm|mov)", url, re.I
+    ))
+
+
 def is_valid_youtube_url(url: str) -> bool:
     """Check if URL matches known YouTube URL patterns."""
     from urllib.parse import urlsplit, parse_qs
@@ -319,8 +327,8 @@ async def ping():
 async def get_info(url: str = Query(..., description="YouTube video URL")):
     """Fetch video metadata and available format list."""
     # Validate URL
-    if not is_valid_youtube_url(url):
-        return JSONResponse(status_code=400, content={"error": "Invalid YouTube URL"})
+    if not (is_valid_youtube_url(url) or is_direct_media(url)):
+        return JSONResponse(status_code=400, content={"error": "Unsupported media URL"})
 
     try:
         result = subprocess.run(
@@ -359,17 +367,21 @@ async def get_info(url: str = Query(..., description="YouTube video URL")):
     raw_formats = data.get("formats", [])
     video_formats, audio_formats = parse_formats(raw_formats)
 
+    if is_direct_media(url):
+        video_formats = [{"label": "Original", "format_id": "best", "ext": data.get("ext", "mp4"), "size": format_size(data.get("filesize"))}]
+        audio_formats = audio_formats[:1]
+
     # Extract video ID
     video_id = data.get("id", "")
 
     # Build thumbnail URL (use best available)
     thumbnail = data.get("thumbnail", "")
-    if not thumbnail and video_id:
+    if not thumbnail and video_id and not is_direct_media(url):
         thumbnail = f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg"
 
     # Build response
     return {
-        "video_id": video_id,
+        "video_id": "" if is_direct_media(url) else video_id,
         "title": data.get("title", "Unknown Title"),
         "uploader": data.get("uploader", data.get("channel", "Unknown Channel")),
         "duration": format_duration(data.get("duration", 0)),
@@ -399,7 +411,7 @@ def run_download(job_id: str, req: DownloadRequest):
     elif req.type == "audio" and req.audio_format and req.audio_format == "mp3":
         # Audio with conversion (MP3)
         cmd.extend([
-            "-f", "bestaudio",
+            "-f", "bestaudio/best",
             "-x",
             "--audio-format", req.audio_format,
             "--audio-quality", "0",
@@ -421,7 +433,7 @@ def run_download(job_id: str, req: DownloadRequest):
             ])
         else:
             cmd.extend([
-                "-f", "bestaudio",
+                "-f", "bestaudio/best",
                 "-x",
                 "--audio-format", req.audio_format,
                 "--audio-quality", "0",
@@ -502,8 +514,8 @@ def run_download(job_id: str, req: DownloadRequest):
 @app.post("/download")
 async def download(req: DownloadRequest):
     """Start a download job. Returns job_id immediately for progress tracking."""
-    if not is_valid_youtube_url(req.url):
-        return JSONResponse(status_code=400, content={"error": "Invalid YouTube URL"})
+    if not (is_valid_youtube_url(req.url) or is_direct_media(req.url)):
+        return JSONResponse(status_code=400, content={"error": "Unsupported media URL"})
     cleanup_old_jobs()
     cleanup_old_files()
     if sum(job["status"] not in ("done", "error") for job in jobs.values()) >= 3:
