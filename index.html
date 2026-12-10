@@ -1140,7 +1140,7 @@
     <div id="state-input">
       <div style="text-align:center; margin-bottom:24px; margin-top:20px;">
         <h1 class="app-title">VidDrop</h1>
-        <p class="app-subtitle">Paste a YouTube link, pick a format, download.</p>
+        <p class="app-subtitle">Paste a YouTube link or a direct video link from W3C, Blender, or the Google sample video collection.</p>
       </div>
       <div class="input-wrapper">
         <input type="text" id="url-input" class="glass-input" placeholder="https://youtube.com/watch?v=..."
@@ -1344,6 +1344,7 @@
 
     // ─── URL Validation ──────────────────────────────────────
     function isValidYouTubeURL(url) {
+      if (/^https:\/\/(?:media\.w3\.org\/|download\.blender\.org\/|storage\.googleapis\.com\/gtv-videos-bucket\/sample\/)(?:[\w-]+\/)*[\w.-]+\.(mp4|webm|mov)$/i.test(url)) return true;
       return /(?:youtube\.com\/watch\?.*v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/|m\.youtube\.com\/watch\?.*v=)/.test(url);
     }
 
@@ -1382,7 +1383,7 @@
       const inp = document.getElementById("url-input");
       const url = inp.value.trim();
       if (!url || !isValidYouTubeURL(url)) {
-        shakeInput(); showInlineError("Please enter a valid YouTube URL"); return;
+        shakeInput(); showInlineError("Enter a supported video link"); return;
       }
       hideInlineError();
       fetchVideoInfo(url);
@@ -1430,6 +1431,7 @@
       document.getElementById("video-duration").textContent = data.duration || "0:00";
       renderVideoFormats(data.video_formats || []);
       renderAudioFormats(data.audio_formats || []);
+      document.querySelector('[data-tab="thumbnail"]').hidden = !data.video_id;
       renderThumbnailOptions(data.video_id || "");
       // Reset tabs to video
       switchTab("video");
@@ -1455,9 +1457,9 @@
         row.innerHTML = '<div class="format-row-left"><span class="quality-badge"></span><span class="format-label"></span></div>'
           + '<div class="format-row-right"><span class="format-size"></span><div class="download-icon"><i data-lucide="download"></i></div></div>';
         row.querySelector(".quality-badge").textContent = fmt.label;
-        row.querySelector(".format-label").textContent = "MP4";
+        row.querySelector(".format-label").textContent = fmt.ext.toUpperCase();
         row.querySelector(".format-size").textContent = fmt.size;
-        row.addEventListener("click", () => startDownload(fmt.format_id, "video", "mp4", null));
+        row.addEventListener("click", () => startDownload(fmt.format_id, "video", fmt.ext, null));
         container.appendChild(row);
       });
       window.lucide?.createIcons();
@@ -1496,6 +1498,7 @@
     function renderThumbnailOptions(videoId) {
       const container = document.getElementById("thumb-options");
       container.innerHTML = "";
+      if (!videoId) return;
       const qualities = [
         { label: "Max Resolution", quality: "max", dimensions: "1280\u00d7720" },
         { label: "High Quality", quality: "hq", dimensions: "480\u00d7360" },
