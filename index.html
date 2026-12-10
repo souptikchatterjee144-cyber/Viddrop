@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VidDrop</title>
-  <meta name="description" content="VidDrop — Clean, local YouTube downloader with a beautiful glassmorphism UI.">
+  <meta name="description" content="VidDrop — Browser-based YouTube downloader with a beautiful glassmorphism UI.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
@@ -1130,8 +1130,7 @@
   <!-- ffmpeg Warning Banner -->
   <div id="ffmpeg-banner" class="warning-banner ffmpeg-banner hidden">
     <i data-lucide="alert-triangle"></i>
-    <span>ffmpeg not found — MP3 conversion disabled. Install <span class="banner-code">ffmpeg</span> to enable audio
-      conversion.</span>
+    <span>MP3 conversion is temporarily unavailable on the server.</span>
   </div>
 
   <!-- Main Container -->
@@ -1262,29 +1261,11 @@
   <div id="setup-overlay" class="setup-overlay hidden">
     <div class="setup-card glass-card">
       <div class="setup-icon"><i data-lucide="alert-triangle"></i></div>
-      <div class="setup-heading">Start the Companion First</div>
-      <div class="setup-desc">VidDrop needs its companion server running to download videos.</div>
-      <div class="setup-steps">
-        <div class="setup-step">
-          <div class="step-num">1</div>
-          <div class="step-text">Install <a href="https://python.org" target="_blank">Python 3.8+</a></div>
-        </div>
-        <div class="setup-step">
-          <div class="step-num">2</div>
-          <div class="step-text">Open a terminal in the VidDrop folder</div>
-        </div>
-        <div class="setup-step">
-          <div class="step-num">3</div>
-          <div class="step-text">Run: <span class="banner-code">python companion.py</span></div>
-        </div>
-        <div class="setup-step">
-          <div class="step-num">4</div>
-          <div class="step-text">Return here — it auto-detects the server</div>
-        </div>
-      </div>
+      <div class="setup-heading">Connecting to VidDrop</div>
+      <div class="setup-desc">The download server may take a minute to wake up.</div>
       <div class="setup-status">
         <div class="pulse-dot"></div>
-        <span id="setup-status-text">Waiting for companion...</span>
+        <span id="setup-status-text">Connecting to server...</span>
       </div>
     </div>
   </div>
@@ -1297,7 +1278,7 @@
        VidDrop Frontend — Complete JavaScript
        ═══════════════════════════════════════════════════════════ */
 
-    const API_BASE = "http://localhost:7701";
+    const API_BASE = location.protocol === "file:" ? "http://localhost:7701" : (location.hostname.endsWith(".vercel.app") ? "https://viddrop.onrender.com" : location.origin);
 
     const STATES = {
       IDLE: "idle", LOADING: "loading", READY: "ready",
@@ -1358,7 +1339,7 @@
       retryCount++;
       showSetupOverlay();
       const statusEl = document.getElementById("setup-status-text");
-      if (statusEl) statusEl.textContent = "Waiting for companion... (attempt " + retryCount + ")";
+      if (statusEl) statusEl.textContent = "Connecting to server... (attempt " + retryCount + ")";
     }
 
     // ─── URL Validation ──────────────────────────────────────
@@ -1452,7 +1433,7 @@
       renderThumbnailOptions(data.video_id || "");
       // Reset tabs to video
       switchTab("video");
-      lucide.createIcons();
+      window.lucide?.createIcons();
     }
 
     function sanitizeText(str) {
@@ -1479,7 +1460,7 @@
         row.addEventListener("click", () => startDownload(fmt.format_id, "video", "mp4", null));
         container.appendChild(row);
       });
-      lucide.createIcons();
+      window.lucide?.createIcons();
     }
 
     function renderAudioFormats(formats) {
@@ -1509,7 +1490,7 @@
         }
         container.appendChild(row);
       });
-      lucide.createIcons();
+      window.lucide?.createIcons();
     }
 
     function renderThumbnailOptions(videoId) {
@@ -1534,7 +1515,7 @@
         card.appendChild(btn);
         container.appendChild(card);
       });
-      lucide.createIcons();
+      window.lucide?.createIcons();
     }
 
     // ─── Tab Switching ────────────────────────────────────────
@@ -1655,18 +1636,18 @@
     async function downloadThumbnail(videoId, quality, btn) {
       const origHTML = btn.innerHTML;
       btn.innerHTML = '<i data-lucide="loader-2" class="animate-spin" style="width:14px;height:14px;"></i><span>Saving...</span>';
-      lucide.createIcons();
+      window.lucide?.createIcons();
       try {
         const resp = await fetch(API_BASE + "/thumbnail?video_id=" + videoId + "&quality=" + quality);
         if (!resp.ok) throw new Error("Thumbnail fetch failed");
         const blob = await resp.blob();
         triggerFileSave(blob, videoId + "_" + quality, "jpg");
         btn.innerHTML = '<i data-lucide="check" style="width:14px;height:14px;"></i><span>Saved!</span>';
-        lucide.createIcons();
-        setTimeout(() => { btn.innerHTML = origHTML; lucide.createIcons(); }, 2000);
+        window.lucide?.createIcons();
+        setTimeout(() => { btn.innerHTML = origHTML; window.lucide?.createIcons(); }, 2000);
       } catch (e) {
         showToast("Could not download thumbnail", "error");
-        btn.innerHTML = origHTML; lucide.createIcons();
+        btn.innerHTML = origHTML; window.lucide?.createIcons();
       }
     }
 
@@ -1719,7 +1700,7 @@
       const overlay = document.getElementById("setup-overlay");
       overlay.style.opacity = "0";
       setTimeout(() => { overlay.classList.add("hidden"); overlay.style.opacity = ""; }, 300);
-      showToast("Companion connected!", "success");
+      showToast("Download server connected", "success");
     }
 
     function showFFmpegBanner() { document.getElementById("ffmpeg-banner").classList.remove("hidden"); }
@@ -1736,7 +1717,7 @@
     // ─── Initialization ──────────────────────────────────────
     document.addEventListener("DOMContentLoaded", () => {
       animatePageIn();
-      lucide.createIcons();
+      window.lucide?.createIcons();
 
       // Input listeners
       const urlInput = document.getElementById("url-input");
