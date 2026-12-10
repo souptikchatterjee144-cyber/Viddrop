@@ -1140,10 +1140,10 @@
     <div id="state-input">
       <div style="text-align:center; margin-bottom:24px; margin-top:20px;">
         <h1 class="app-title">VidDrop</h1>
-        <p class="app-subtitle">Paste a YouTube link or a direct video link from W3C, Blender, or the Google sample video collection.</p>
+        <p class="app-subtitle">Paste a public Instagram Reel, a YouTube link, or a direct video link from W3C, Blender, or the Google sample video collection.</p>
       </div>
       <div class="input-wrapper">
-        <input type="text" id="url-input" class="glass-input" placeholder="https://youtube.com/watch?v=..."
+        <input type="text" id="url-input" class="glass-input" placeholder="Paste your video or Reel link"
           autocomplete="off" spellcheck="false">
         <div id="input-indicator" class="input-indicator"><i data-lucide="check-circle-2"
             style="width:18px;height:18px;"></i></div>
@@ -1343,7 +1343,8 @@
     }
 
     // ─── URL Validation ──────────────────────────────────────
-    function isValidYouTubeURL(url) {
+    function isSupportedMediaURL(url) {
+      if (/^https?:\/\/(?:www\.|m\.)?instagram\.com\/(?:share\/)?reel\/[A-Za-z0-9_-]+\/?(?:[?#][^\s]*)?$/i.test(url)) return true;
       if (/^https:\/\/(?:media\.w3\.org\/|download\.blender\.org\/|storage\.googleapis\.com\/gtv-videos-bucket\/sample\/)(?:[\w-]+\/)*[\w.-]+\.(mp4|webm|mov)$/i.test(url)) return true;
       return /(?:youtube\.com\/watch\?.*v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/|m\.youtube\.com\/watch\?.*v=)/.test(url);
     }
@@ -1382,7 +1383,7 @@
     function handleSubmit() {
       const inp = document.getElementById("url-input");
       const url = inp.value.trim();
-      if (!url || !isValidYouTubeURL(url)) {
+      if (!url || !isSupportedMediaURL(url)) {
         shakeInput(); showInlineError("Enter a supported video link"); return;
       }
       hideInlineError();
@@ -1729,7 +1730,7 @@
       const indicator = document.getElementById("input-indicator");
 
       urlInput.addEventListener("input", () => {
-        indicator.classList.toggle("visible", isValidYouTubeURL(urlInput.value));
+        indicator.classList.toggle("visible", isSupportedMediaURL(urlInput.value));
         hideInlineError();
       });
       urlInput.addEventListener("keydown", (e) => { if (e.key === "Enter") handleSubmit(); });
@@ -1737,8 +1738,8 @@
       pasteBtn.addEventListener("click", () => {
         navigator.clipboard.readText().then(text => {
           urlInput.value = text;
-          indicator.classList.toggle("visible", isValidYouTubeURL(text));
-          if (isValidYouTubeURL(text)) setTimeout(() => fetchVideoInfo(text), 300);
+          indicator.classList.toggle("visible", isSupportedMediaURL(text));
+          if (isSupportedMediaURL(text)) setTimeout(() => fetchVideoInfo(text), 300);
         }).catch(() => showToast("Allow clipboard access", "warning"));
       });
 
