@@ -142,7 +142,7 @@ def format_size(bytes_val) -> str:
     return f"~{bytes_val:.0f} B"
 
 
-def parse_formats(formats_list: list) -> tuple:
+def parse_formats(formats_list: list, youtube: bool = False) -> tuple:
     """
     Parse yt-dlp formats list into (video_formats, audio_formats).
     Video: grouped by height, best per height, format_id overridden.
@@ -159,12 +159,18 @@ def parse_formats(formats_list: list) -> tuple:
         filesize = fmt.get("filesize") or fmt.get("filesize_approx") or 0
 
         # Video formats: vcodec is not "none"
+        if youtube and fmt.get("has_drm"):
+            continue
         if vcodec and vcodec != "none" and height:
             # Keep best quality per height (largest filesize)
             if height not in video_map or filesize > (video_map[height].get("_filesize", 0)):
+                selector = f"bestvideo[height<={height}]+bestaudio/best[height<={height}]"
+                if youtube:
+                    selector = (f"bestvideo[height={height}][ext=mp4]+bestaudio[ext=m4a]/"
+                                f"best[height={height}][ext=mp4]/bestvideo[height={height}]+bestaudio/best[height={height}]")
                 video_map[height] = {
                     "label": f"{height}p",
-                    "format_id": f"bestvideo[height<={height}]+bestaudio/best[height<={height}]",
+                    "format_id": selector,
                     "ext": "mp4",
                     "size": format_size(filesize),
                     "has_audio": acodec != "none",
@@ -375,7 +381,7 @@ async def get_info(url: str = Query(..., description="YouTube video URL")):
 
     # Parse formats
     raw_formats = data.get("formats", [])
-    video_formats, audio_formats = parse_formats(raw_formats)
+    video_formats, audio_formats = parse_formats(raw_formats, youtube=is_valid_youtube_url(url))
 
     if is_direct_media(url) or (reel and not video_formats):
         video_formats = [{"label": "Original", "format_id": "best", "ext": data.get("ext", "mp4"), "size": format_size(data.get("filesize"))}]
@@ -412,6 +418,7 @@ def run_download(job_id: str, req: DownloadRequest):
         cmd.extend([
             "-f", req.format_id,
             "--merge-output-format", "mp4",
+            *(["--remux-video", "mp4"] if is_valid_youtube_url(req.url) else []),
             "-o", output_template,
             "--newline",
             "--progress",
