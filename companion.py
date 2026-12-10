@@ -186,7 +186,7 @@ def parse_formats(formats_list: list) -> tuple:
             })
 
     # Build video formats list — ordered by height descending
-    target_heights = [2160, 1440, 1080, 720, 480, 360, 240, 144]
+    target_heights = sorted(video_map, reverse=True)
     video_formats = []
     for h in target_heights:
         if h in video_map:
@@ -273,6 +273,14 @@ def is_direct_media(url: str) -> bool:
     ))
 
 
+def instagram_reel(url: str) -> str | None:
+    match = re.fullmatch(
+        r"https?://(?:www\.|m\.)?instagram\.com/((?:share/)?reel/[A-Za-z0-9_-]+)/?(?:[?#][^\s]*)?",
+        url, re.I,
+    )
+    return f"https://www.instagram.com/{match[1]}/" if match else None
+
+
 def is_valid_youtube_url(url: str) -> bool:
     """Check if URL matches known YouTube URL patterns."""
     from urllib.parse import urlsplit, parse_qs
@@ -327,7 +335,9 @@ async def ping():
 async def get_info(url: str = Query(..., description="YouTube video URL")):
     """Fetch video metadata and available format list."""
     # Validate URL
-    if not (is_valid_youtube_url(url) or is_direct_media(url)):
+    reel = instagram_reel(url)
+    url = reel or url
+    if not (reel or is_valid_youtube_url(url) or is_direct_media(url)):
         return JSONResponse(status_code=400, content={"error": "Unsupported media URL"})
 
     try:
@@ -339,7 +349,7 @@ async def get_info(url: str = Query(..., description="YouTube video URL")):
         )
 
         if result.returncode != 0:
-            error_msg = translate_ytdlp_error(result.stderr)
+            error_msg = ("Instagram could not provide this Reel to VidDrop. It may require login, be unavailable, or be restricted on the server." if reel else translate_ytdlp_error(result.stderr))
             logger.error("yt-dlp error for %s: %s", url, result.stderr[:200])
             return JSONResponse(status_code=400, content={"error": error_msg})
 
@@ -367,7 +377,7 @@ async def get_info(url: str = Query(..., description="YouTube video URL")):
     raw_formats = data.get("formats", [])
     video_formats, audio_formats = parse_formats(raw_formats)
 
-    if is_direct_media(url):
+    if is_direct_media(url) or (reel and not video_formats):
         video_formats = [{"label": "Original", "format_id": "best", "ext": data.get("ext", "mp4"), "size": format_size(data.get("filesize"))}]
         audio_formats = audio_formats[:1]
 
@@ -376,12 +386,12 @@ async def get_info(url: str = Query(..., description="YouTube video URL")):
 
     # Build thumbnail URL (use best available)
     thumbnail = data.get("thumbnail", "")
-    if not thumbnail and video_id and not is_direct_media(url):
+    if not thumbnail and video_id and is_valid_youtube_url(url):
         thumbnail = f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg"
 
     # Build response
     return {
-        "video_id": "" if is_direct_media(url) else video_id,
+        "video_id": video_id if is_valid_youtube_url(url) else "",
         "title": data.get("title", "Unknown Title"),
         "uploader": data.get("uploader", data.get("channel", "Unknown Channel")),
         "duration": format_duration(data.get("duration", 0)),
@@ -514,7 +524,9 @@ def run_download(job_id: str, req: DownloadRequest):
 @app.post("/download")
 async def download(req: DownloadRequest):
     """Start a download job. Returns job_id immediately for progress tracking."""
-    if not (is_valid_youtube_url(req.url) or is_direct_media(req.url)):
+    reel = instagram_reel(req.url)
+    req.url = reel or req.url
+    if not (reel or is_valid_youtube_url(req.url) or is_direct_media(req.url)):
         return JSONResponse(status_code=400, content={"error": "Unsupported media URL"})
     cleanup_old_jobs()
     cleanup_old_files()
