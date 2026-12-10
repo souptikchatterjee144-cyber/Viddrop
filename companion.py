@@ -23,11 +23,11 @@ import requests
 import uvicorn
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 # ─── Configuration ─────────────────────────────────────────────
-PORT = 7701
+PORT = int(os.getenv("PORT", "7701"))
 DOWNLOAD_DIR = Path(tempfile.gettempdir()) / "vidrop_downloads"
 
 # ─── Logging ───────────────────────────────────────────────────
@@ -267,10 +267,33 @@ URL_PATTERN = re.compile(
 
 def is_valid_youtube_url(url: str) -> bool:
     """Check if URL matches known YouTube URL patterns."""
-    return bool(URL_PATTERN.search(url))
+    from urllib.parse import urlsplit, parse_qs
+    try:
+        parts = urlsplit(url)
+        if parts.scheme not in ("https", "http"):
+            return False
+        if parts.netloc.lower() == "youtu.be":
+            video_id = parts.path[1:]
+        elif parts.netloc.lower() in ("youtube.com", "www.youtube.com", "m.youtube.com"):
+            if parts.path == "/watch":
+                video_id = parse_qs(parts.query).get("v", [""])[0]
+            elif parts.path.startswith(("/shorts/", "/embed/")):
+                video_id = parts.path.split("/", 2)[2]
+            else:
+                return False
+        else:
+            return False
+        return bool(re.fullmatch(r"[\w-]{11}", video_id, re.ASCII))
+    except ValueError:
+        return False
 
 
 # ─── Endpoints ────────────────────────────────────────────────
+
+@app.get("/")
+def homepage():
+    return FileResponse(Path(__file__).with_name("index.html"))
+
 
 @app.get("/ping")
 async def ping():
@@ -479,6 +502,12 @@ def run_download(job_id: str, req: DownloadRequest):
 @app.post("/download")
 async def download(req: DownloadRequest):
     """Start a download job. Returns job_id immediately for progress tracking."""
+    if not is_valid_youtube_url(req.url):
+        return JSONResponse(status_code=400, content={"error": "Invalid YouTube URL"})
+    cleanup_old_jobs()
+    cleanup_old_files()
+    if sum(job["status"] not in ("done", "error") for job in jobs.values()) >= 3:
+        return JSONResponse(status_code=429, content={"error": "The server is busy. Try again shortly."})
     job_id = str(uuid.uuid4())
 
     # Sanitize filename
@@ -549,7 +578,7 @@ async def get_file(job_id: str):
         media_type=content_type,
         headers={
             "Content-Disposition": (
-                f'attachment; filename="{download_filename}"; '
+                'attachment; filename="download"; '
                 f"filename*=UTF-8''{encoded_filename}"
             ),
             "X-Job-ID": job_id,
@@ -605,7 +634,7 @@ async def thumbnail(
 ):
     """Proxy YouTube thumbnail images to avoid CORS issues."""
     # Validate inputs
-    if not video_id or len(video_id) > 20:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
         return JSONResponse(status_code=400, content={"error": "Invalid video_id or quality"})
     if quality not in ("max", "hq", "low"):
         return JSONResponse(status_code=400, content={"error": "Invalid video_id or quality"})
@@ -691,11 +720,4 @@ if __name__ == "__main__":
     print("  API docs at http://localhost:{}/docs".format(PORT))
     print()
 
-    # Start server
-    import os
-import uvicorn
-
-PORT = int(os.environ.get("PORT", PORT))
-
-uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")
-
+    uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")
