@@ -1154,6 +1154,10 @@
         <button id="paste-btn" class="paste-btn" type="button"><i data-lucide="clipboard"
             style="width:14px;height:14px;"></i><span>Paste</span></button>
       </div>
+      <div class="setup-status" role="status" id="connection-status">
+        <span id="connection-text">Connecting to the download server… You can paste a link now.</span>
+        <button type="button" id="connection-retry" class="glass-btn-ghost hidden">Retry connection</button>
+      </div>
       <div id="inline-error" class="inline-error hidden"></div>
       <div style="max-width:640px;margin:12px auto 0;width:100%;">
         <button id="fetch-btn" class="glass-btn-primary" type="button">
@@ -1262,18 +1266,6 @@
   </div><!-- /container -->
 
   <!-- Setup Overlay -->
-  <div id="setup-overlay" class="setup-overlay hidden">
-    <div class="setup-card glass-card">
-      <div class="setup-icon"><i data-lucide="alert-triangle"></i></div>
-      <div class="setup-heading">Connecting to VidDrop</div>
-      <div class="setup-desc">The download server may take a minute to wake up.</div>
-      <div class="setup-status">
-        <div class="pulse-dot"></div>
-        <span id="setup-status-text">Connecting to server...</span>
-      </div>
-    </div>
-  </div>
-
   <!-- Toast Container -->
   <div id="toast-container"></div>
 
@@ -1319,31 +1311,32 @@
     }
 
     // ─── Companion Check ─────────────────────────────────────
-    let retryCount = 0;
-    let retryInterval = null;
-
     async function checkCompanion() {
-      try {
-        const resp = await fetch(API_BASE + "/ping", {
-          method: "GET", signal: AbortSignal.timeout(3000)
-        });
-        const data = await resp.json();
-        if (data.status === "ok") {
-          window.ffmpegAvailable = data.ffmpeg;
-          if (!data.ffmpeg) showFFmpegBanner();
-          else hideFFmpegBanner();
-          if (retryInterval) { clearInterval(retryInterval); retryInterval = null; }
-          hideSetupOverlay();
-          setState(STATES.IDLE);
-          const inp = document.getElementById("url-input");
-          if (inp) inp.focus();
-          return;
-        }
-      } catch (e) { /* companion not reachable */ }
-      retryCount++;
-      showSetupOverlay();
-      const statusEl = document.getElementById("setup-status-text");
-      if (statusEl) statusEl.textContent = "Connecting to server... (attempt " + retryCount + ")";
+      const status = document.getElementById("connection-status");
+      const label = document.getElementById("connection-text");
+      const retry = document.getElementById("connection-retry");
+      retry.classList.add("hidden");
+      label.textContent = "Connecting to the download server… You can paste a link now.";
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 45000);
+        try {
+          const response = await fetch(API_BASE + "/ping", {signal: controller.signal, cache: "no-store"});
+          const data = await response.json();
+          if (response.ok && data.status === "ok") {
+            window.ffmpegAvailable = data.ffmpeg;
+            if (data.ffmpeg) hideFFmpegBanner();
+            else showFFmpegBanner();
+            if (window.videoData) renderAudioFormats(window.videoData.audio_formats || []);
+            status.classList.add("hidden");
+            return;
+          }
+        } catch { /* Retry after a slow start or network interruption. */ }
+        finally { clearTimeout(timer); }
+        if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 3000));
+      }
+      label.textContent = "The download server hasn’t responded.";
+      retry.classList.remove("hidden");
     }
 
     // ─── URL Validation ──────────────────────────────────────
@@ -1718,15 +1711,6 @@
       document.getElementById("error-message").textContent = message;
     }
 
-    function showSetupOverlay() { document.getElementById("setup-overlay").classList.remove("hidden"); }
-
-    function hideSetupOverlay() {
-      const overlay = document.getElementById("setup-overlay");
-      overlay.style.opacity = "0";
-      setTimeout(() => { overlay.classList.add("hidden"); overlay.style.opacity = ""; }, 300);
-      showToast("Download server connected", "success");
-    }
-
     function showFFmpegBanner() { document.getElementById("ffmpeg-banner").classList.remove("hidden"); }
     function hideFFmpegBanner() { document.getElementById("ffmpeg-banner").classList.add("hidden"); }
 
@@ -1795,7 +1779,7 @@
 
       // Start companion check
       checkCompanion();
-      retryInterval = setInterval(checkCompanion, 3000);
+      document.getElementById("connection-retry").addEventListener("click", checkCompanion);
     });
   </script>
 </body>
